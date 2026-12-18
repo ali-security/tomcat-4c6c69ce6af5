@@ -34,6 +34,7 @@ import org.apache.coyote.http11.upgrade.InternalHttpUpgradeHandler;
 import org.apache.coyote.http11.upgrade.UpgradeInfo;
 import org.apache.juli.logging.Log;
 import org.apache.juli.logging.LogFactory;
+import org.apache.tomcat.util.ExceptionUtils;
 import org.apache.tomcat.util.net.AbstractEndpoint.Handler.SocketState;
 import org.apache.tomcat.util.net.SSLSupport;
 import org.apache.tomcat.util.net.SocketEvent;
@@ -128,12 +129,55 @@ public class WsHttpUpgradeHandler implements InternalHttpUpgradeHandler {
             // WsFrame adds the necessary final transformations. Copy the
             // completed transformation chain to the remote end point.
             wsRemoteEndpointServer.setTransformation(wsFrame.getTransformation());
-            ep.onOpen(wsSession, serverEndpointConfig);
+            try {
+                ep.onOpen(wsSession, serverEndpointConfig);
+            } catch (Throwable throwable) {
+                // If this really is fatal re-thrown
+                ExceptionUtils.handleThrowable(throwable);
+                try {
+                    ep.onError(wsSession, throwable);
+                } catch (Throwable t2) {
+                    // If this really is fatal re-thrown
+                    ExceptionUtils.handleThrowable(t2);
+                    log.warn(sm.getString("wsHttpUpgradeHandler.errorHandlerFail"), t2);
+                }
+                closeSessionAfterError(new CloseReason(CloseCodes.CLOSED_ABNORMALLY, throwable.getMessage()));
+                throw new IllegalArgumentException(throwable);
+            }
             webSocketContainer.registerSession(serverEndpointConfig.getPath(), wsSession, session);
         } catch (DeploymentException e) {
             throw new IllegalArgumentException(e);
+        } catch (RuntimeException e) {
+            /*
+             * Something went wrong after the session was created. The session is not registered with the container, so
+             * the session close timeout processing will never see it and destroy() below does not use it. Close the
+             * session here, so that the instance manager releases the end point instance and the encoders. Note: the
+             * session may already be closing or closed, for example if the end point's onOpen method threw the
+             * exception handled above, in which case this completes that close process rather than starting a new one.
+             */
+            closeSessionAfterError(
+                    new CloseReason(CloseCodes.CLOSED_ABNORMALLY, sm.getString("wsHttpUpgradeHandler.initFailed")));
+            throw e;
         } finally {
             t.setContextClassLoader(cl);
+        }
+    }
+
+
+    /*
+     * Closes the session, if it was created, when the connection could not be established. Failures during the close
+     * are logged rather than propagated since they must not replace the exception that is being propagated.
+     */
+    private void closeSessionAfterError(CloseReason closeReason) {
+        if (wsSession == null) {
+            // The session was never created, so there is nothing to close.
+            return;
+        }
+        try {
+            wsSession.closeImmediately(closeReason);
+        } catch (Throwable t) {
+            ExceptionUtils.handleThrowable(t);
+            log.warn(sm.getString("wsHttpUpgradeHandler.closeSessionFail"), t);
         }
     }
 
