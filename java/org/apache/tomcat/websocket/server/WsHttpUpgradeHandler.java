@@ -129,7 +129,7 @@ public class WsHttpUpgradeHandler implements InternalHttpUpgradeHandler {
             // completed transformation chain to the remote end point.
             wsRemoteEndpointServer.setTransformation(wsFrame.getTransformation());
             ep.onOpen(wsSession, serverEndpointConfig);
-            webSocketContainer.registerSession(serverEndpointConfig.getPath(), wsSession);
+            webSocketContainer.registerSession(serverEndpointConfig.getPath(), wsSession, session);
         } catch (DeploymentException e) {
             throw new IllegalArgumentException(e);
         } finally {
