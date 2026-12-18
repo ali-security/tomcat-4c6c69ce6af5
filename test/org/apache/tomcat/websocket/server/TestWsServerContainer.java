@@ -189,6 +189,29 @@ public class TestWsServerContainer extends WebSocketBaseTest {
     }
 
 
+    @Test
+    public void testFindMappingCandidateBraces() throws Exception {
+        WsServerContainer sc = new WsServerContainer(new TesterServletContext());
+
+        ServerEndpointConfig configA = ServerEndpointConfig.Builder.create(Object.class, "/a/b/{c}").build();
+
+        sc.addEndpoint(configA);
+
+        // Literal braces in the request URI must not be treated as template parameters
+        Assert.assertNull(sc.findMapping("/a/{b}/other"));
+
+        WsMappingResult result = sc.findMapping("/a/b/{other}");
+        Assert.assertNotNull(result);
+        Assert.assertEquals(configA, result.config());
+        Assert.assertEquals("{other}", result.pathParams().get("c"));
+
+        result = sc.findMapping("/a/b/ot{h}er");
+        Assert.assertNotNull(result);
+        Assert.assertEquals(configA, result.config());
+        Assert.assertEquals("ot{h}er", result.pathParams().get("c"));
+    }
+
+
     @Test(expected = DeploymentException.class)
     public void testDuplicatePaths01() throws Exception {
         WsServerContainer sc = new WsServerContainer(new TesterServletContext());
